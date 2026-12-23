@@ -38,6 +38,7 @@ export default function Home() {
   const [selected, setSelected] = useState(1);
   const [siteName, setSiteName] = useState("Untitled website");
   const [prompt, setPrompt] = useState("");
+  const [chatgptOutput, setChatgptOutput] = useState("");
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
@@ -52,7 +53,6 @@ export default function Home() {
   const [activePageId, setActivePageId] = useState("page-home");
   const [publishedSlug, setPublishedSlug] = useState("");
   const [isPublishing, setIsPublishing] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
 
   const activeBlock = blocks.find((block) => block.id === selected);
   const selectedLabel = useMemo(() => activeBlock?.type ?? "Nothing selected", [activeBlock]);
@@ -113,45 +113,112 @@ export default function Home() {
 
   useEffect(() => { if (hydrated) setPublishedSlug(window.localStorage.getItem("nexus-builder:published:" + projectId) ?? ""); }, [projectId, hydrated]);
 
-  async function generateWebsite() {
-    if (isGenerating) return;
+  function buildChatGPTPrompt() {
+    const brief = prompt.trim();
+    return `You are the website architect for Nexus Builder. Create a complete website from the brief below.
+
+Return ONLY valid JSON. Do not use Markdown fences, commentary, or extra text. The JSON must follow this exact structure:
+{
+  "siteName": "Website name",
+  "pages": [
+    {
+      "name": "Home",
+      "blocks": [
+        {
+          "type": "heading",
+          "label": "A clear headline",
+          "style": { "color": "#172554", "backgroundColor": "#ffffff", "fontSize": 48, "textAlign": "center", "padding": 16 }
+        },
+        { "type": "paragraph", "label": "Supporting copy", "style": { "color": "#334155", "backgroundColor": "#ffffff", "fontSize": 16, "textAlign": "center", "padding": 12 } },
+        { "type": "button", "label": "Get started", "style": { "color": "#ffffff", "backgroundColor": "#1d4ed8", "fontSize": 14, "textAlign": "center", "padding": 12 } },
+        { "type": "image", "label": "Describe the image the user should add", "style": { "textAlign": "center", "padding": 12 } }
+      ]
+    }
+  ]
+}
+
+Rules:
+- Create 1 to 6 pages. Include Home and only add pages the brief needs.
+- Each page must contain 1 to 14 blocks.
+- Use only these block types: heading, paragraph, button, image.
+- Every block must have a non-empty label. Keep labels concise and useful.
+- A block's style is optional. If supplied, use only color, backgroundColor, fontSize, textAlign, padding. Use hex colours; fontSize must be an integer from 8 to 72; textAlign must be left, center, or right; padding must be an integer from 0 to 48.
+- Do not include IDs, HTML, CSS, JavaScript, image URLs, or extra fields.
+- Do not invent testimonials, statistics, client names, addresses, contact details, certifications, or business facts. Use clearly marked placeholders where the brief lacks facts.
+- Use image blocks to describe visuals the user should add; do not provide image URLs.
+- Make the site coherent, polished, mobile-friendly in content hierarchy, and consistent in colour and typography.
+- Output valid JSON that can be imported directly into Nexus Builder.
+
+Current website name: ${siteName || "Untitled website"}
+
+Website brief:
+${brief}`;
+  }
+
+  async function copyPromptAndOpenChatGPT() {
     if (prompt.trim().length < 10) {
       setNotice("Describe the website you want to create in at least 10 characters.");
       return;
     }
-    setIsGenerating(true);
-    setNotice("AI is designing your website. This may take a few seconds.");
+    const prepared = buildChatGPTPrompt();
     try {
-      const response = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: prompt.trim(), siteName }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "AI generation failed.");
-      if (!result || typeof result.siteName !== "string" || !Array.isArray(result.pages) || !result.pages.length) {
-        throw new Error("The AI returned an incomplete website. Try again with a clearer brief.");
+      await navigator.clipboard.writeText(prepared);
+      window.open("https://chatgpt.com/", "_blank", "noopener,noreferrer");
+      setNotice("Prompt copied. Paste it into ChatGPT, generate the JSON, then paste the result below.");
+    } catch {
+      setNotice("Clipboard access failed. Copy the prompt manually or allow clipboard access in your browser.");
+    }
+  }
+
+  function importChatGPTWebsite() {
+    try {
+      let raw = chatgptOutput.trim();
+      raw = raw.replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
+      const firstBrace = raw.indexOf("{");
+      const lastBrace = raw.lastIndexOf("}");
+      if (firstBrace < 0 || lastBrace <= firstBrace) throw new Error("No JSON object found. Paste ChatGPT's JSON response.");
+      const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
+      if (typeof parsed.siteName !== "string" || !Array.isArray(parsed.pages) || parsed.pages.length < 1 || parsed.pages.length > 6) {
+        throw new Error("The response must contain a siteName and between 1 and 6 pages.");
       }
+      const allowed = ["heading", "paragraph", "button", "image"];
       const stamp = Date.now();
-      const generatedPages: SitePage[] = result.pages.map((page: { name: string; blocks: Array<Omit<Block, "id">> }, pageIndex: number) => ({
-        id: `page-${stamp}-${pageIndex}`,
-        name: page.name,
-        blocks: page.blocks.map((block, blockIndex) => ({ ...block, id: stamp + pageIndex * 100 + blockIndex + 1 })),
-      }));
-      setSiteName(result.siteName);
-      setPages(generatedPages);
-      setActivePageId(generatedPages[0].id);
-      setBlocks(generatedPages[0].blocks);
-      setSelected(generatedPages[0].blocks[0]?.id ?? 0);
+      const importedPages: SitePage[] = parsed.pages.map((page: any, pageIndex: number) => {
+        if (!page || typeof page.name !== "string" || !Array.isArray(page.blocks) || page.blocks.length < 1 || page.blocks.length > 14) {
+          throw new Error("Each page needs a name and between 1 and 14 blocks.");
+        }
+        return {
+          id: `page-${stamp}-${pageIndex}`,
+          name: page.name.slice(0, 40),
+          blocks: page.blocks.map((block: any, blockIndex: number) => {
+            if (!block || !allowed.includes(block.type) || typeof block.label !== "string" || !block.label.trim()) {
+              throw new Error("A block has an unsupported type or missing text.");
+            }
+            const style = block.style && typeof block.style === "object" ? block.style : undefined;
+            const safeStyle: BlockStyle | undefined = style ? {
+              ...(typeof style.color === "string" && /^#[0-9a-f]{3,8}$/i.test(style.color) ? { color: style.color } : {}),
+              ...(typeof style.backgroundColor === "string" && /^#[0-9a-f]{3,8}$/i.test(style.backgroundColor) ? { backgroundColor: style.backgroundColor } : {}),
+              ...(Number.isInteger(style.fontSize) && style.fontSize >= 8 && style.fontSize <= 72 ? { fontSize: style.fontSize } : {}),
+              ...( ["left", "center", "right"].includes(style.textAlign) ? { textAlign: style.textAlign } : {}),
+              ...(Number.isInteger(style.padding) && style.padding >= 0 && style.padding <= 48 ? { padding: style.padding } : {}),
+            } : undefined;
+            return { id: stamp + pageIndex * 100 + blockIndex + 1, type: block.type, label: block.label.trim().slice(0, 700), style: safeStyle, ...(block.type === "image" ? { src: "" } : {}) } as Block;
+          }),
+        };
+      });
+      setSiteName(parsed.siteName.trim().slice(0, 80) || "Untitled website");
+      setPages(importedPages);
+      setActivePageId(importedPages[0].id);
+      setBlocks(importedPages[0].blocks);
+      setSelected(importedPages[0].blocks[0]?.id ?? 0);
       setPast([]);
       setFuture([]);
       setPreview(false);
+      setChatgptOutput("");
       setPrompt("");
-      setNotice(`AI created ${generatedPages.length} page${generatedPages.length === 1 ? "" : "s"}. Review and customize your website.`);
+      setNotice(`Imported ${importedPages.length} page${importedPages.length === 1 ? "" : "s"} from ChatGPT. Review and customize your website.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "AI generation failed. Try again.");
-    } finally {
-      setIsGenerating(false);
+      setNotice(error instanceof Error ? error.message : "Could not import ChatGPT output. Check the JSON and try again.");
     }
   }
 
@@ -517,7 +584,7 @@ export default function Home() {
 
         {!preview && <aside className="border-t border-line bg-white p-4 lg:border-l lg:border-t-0">
           <div className="mb-5 flex items-center gap-2"><div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-100 text-xs text-brand">✦</div><div><h2 className="text-xs font-bold text-slate-800">AI assistant</h2><p className="text-[10px] text-slate-400">Your creative co-pilot</p></div></div>
-          <div className="rounded-xl border border-line bg-slate-50 p-3"><div className="text-xs font-semibold text-slate-700">What would you like to build?</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Describe your idea. AI will create the website pages, layout structure, and first-draft copy for you to edit.</p><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="e.g. Create a modern portfolio for a photographer with a home page, gallery, about section and contact page..." className="mt-3 min-h-28 w-full resize-none rounded-lg border border-line bg-white p-3 text-xs outline-none focus:border-brand" /><button disabled={isGenerating || prompt.trim().length < 10} onClick={generateWebsite} className="mt-2 w-full rounded-lg bg-brand px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-50">{isGenerating ? "Generating website…" : "Generate with AI ↗"}</button><p className="mt-2 text-[10px] leading-4 text-slate-400">AI-generated pages replace the current draft. You can undo individual edits after generation.</p></div>
+          <div className="rounded-xl border border-line bg-slate-50 p-3"><div className="text-xs font-semibold text-slate-700">Create with ChatGPT (free)</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Describe your website. Nexus Builder will prepare a structured prompt for ChatGPT. Bring ChatGPT\’s JSON response back here to build your editable pages.</p><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="e.g. Create a modern portfolio for a photographer with a home page, gallery, about section and contact page..." className="mt-3 min-h-28 w-full resize-none rounded-lg border border-line bg-white p-3 text-xs outline-none focus:border-brand" /><button disabled={prompt.trim().length < 10} onClick={copyPromptAndOpenChatGPT} className="mt-2 w-full rounded-lg bg-brand px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-50">Copy prompt & open ChatGPT ↗</button><div className="mt-4 border-t border-line pt-3"><label className="text-xs font-semibold text-slate-700">Paste ChatGPT\’s JSON response</label><textarea value={chatgptOutput} onChange={(event) => setChatgptOutput(event.target.value)} placeholder="Paste the complete JSON response from ChatGPT here..." className="mt-2 min-h-32 w-full resize-y rounded-lg border border-line bg-white p-3 text-xs outline-none focus:border-brand" /><button disabled={!chatgptOutput.trim()} onClick={importChatGPTWebsite} className="mt-2 w-full rounded-lg border border-brand bg-white px-3 py-2.5 text-xs font-semibold text-brand hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50">Import website into editor ↓</button></div><p className="mt-2 text-[10px] leading-4 text-slate-400">Importing replaces the current website draft. Your browser autosaves the imported project.</p></div>
           <div className="mt-7"><h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Properties</h2>{activeBlock ? <div>
             <label className="mb-2 block text-[11px] font-semibold capitalize text-slate-600">Selected {selectedLabel}</label>
             <textarea value={activeBlock.label} onChange={(event) => updateBlock(activeBlock.id, event.target.value)} className="min-h-24 w-full rounded-lg border border-line p-3 text-xs outline-none focus:border-brand" />
