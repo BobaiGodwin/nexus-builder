@@ -115,7 +115,16 @@ export default function Home() {
 
   function buildChatGPTPrompt() {
     const brief = prompt.trim();
-    return `You are the website architect for Nexus Builder. Create a complete website from the brief below.
+    const currentPages = pages.map((page) => ({
+      name: page.name,
+      blocks: (page.id === activePageId ? blocks : page.blocks).map((block) => ({
+        type: block.type, label: block.label,
+        ...(block.style ? { style: block.style } : {}),
+        ...(block.type === "image" ? { imageStatus: block.src ? "Image already assigned; preserve this block." : "Image placeholder." } : {}),
+      })),
+    }));
+    const hasExistingDraft = currentPages.some((page) => page.blocks.length > 0);
+    return `You are the website architect for Nexus Builder. ${hasExistingDraft ? "The user already has a website draft. Apply the requested changes to it. Preserve every page, block, and design choice not explicitly changed. Do not start over unless asked. Return the COMPLETE revised website." : "Create a complete website from the user's brief."}
 
 Return ONLY valid JSON. Do not use Markdown fences, commentary, or extra text. The JSON must follow this exact structure:
 {
@@ -151,7 +160,12 @@ Rules:
 
 Current website name: ${siteName || "Untitled website"}
 
-Website brief:
+${hasExistingDraft ? `EXISTING WEBSITE DRAFT (starting point for the revision):
+${JSON.stringify({ siteName, pages: currentPages })}
+
+Revision rules: preserve unaffected content and pages; make only the requested changes; return the full updated website in the required JSON schema. Do not include image data or image URLs.` : ""}
+
+USER REQUEST:
 ${brief}`;
   }
 
