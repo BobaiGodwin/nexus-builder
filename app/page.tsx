@@ -6,6 +6,8 @@ type BlockType = "heading" | "paragraph" | "button" | "image";
 type Block = { id: number; type: BlockType; label: string };
 type DragPayload = { kind: "new"; type: BlockType } | { kind: "move"; id: number };
 type Device = "desktop" | "tablet" | "mobile";
+type SavedProject = { version: 1; siteName: string; blocks: Block[]; updatedAt: string };
+const STORAGE_KEY = "nexus-builder:project:v1";
 
 const starters: Array<{ type: BlockType; label: string; icon: string }> = [
   { type: "heading", label: "Heading", icon: "T" },
@@ -36,10 +38,100 @@ export default function Home() {
   const [device, setDevice] = useState<Device>("desktop");
   const [preview, setPreview] = useState(false);
   const [notice, setNotice] = useState("");
+  const [hydrated, setHydrated] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("Loading project…");
 
   const activeBlock = blocks.find((block) => block.id === selected);
   const selectedLabel = useMemo(() => activeBlock?.type ?? "Nothing selected", [activeBlock]);
   const pageWidth = device === "mobile" ? "max-w-[390px]" : device === "tablet" ? "max-w-[768px]" : "max-w-5xl";
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as SavedProject;
+        if (saved.version === 1 && typeof saved.siteName === "string" && Array.isArray(saved.blocks) &&
+            saved.blocks.every((block) => Number.isFinite(block.id) &&
+              ["heading", "paragraph", "button", "image"].includes(block.type) &&
+              typeof block.label === "string")) {
+          setSiteName(saved.siteName);
+          setBlocks(saved.blocks);
+          setSelected(saved.blocks[0]?.id ?? 0);
+        }
+      }
+      setSaveStatus("Saved locally");
+    } catch {
+      setSaveStatus("Local storage unavailable");
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    setSaveStatus("Saving…");
+    const timer = window.setTimeout(() => {
+      try {
+        const project: SavedProject = {
+          version: 1,
+          siteName,
+          blocks,
+          updatedAt: new Date().toISOString(),
+        };
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+        setSaveStatus("Saved locally");
+      } catch {
+        setSaveStatus("Could not save locally");
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [blocks, siteName, hydrated]);
+
+  function exportProject() {
+    const project: SavedProject = {
+      version: 1,
+      siteName,
+      blocks,
+      updatedAt: new Date().toISOString(),
+    };
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${(siteName || "nexus-project").trim().replace(/[^a-z0-9-_]+/gi, "-").toLowerCase() || "nexus-project"}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setNotice("Project backup downloaded.");
+  }
+
+  function importProject(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const imported = JSON.parse(String(reader.result)) as SavedProject;
+        if (imported.version !== 1 || typeof imported.siteName !== "string" ||
+            !Array.isArray(imported.blocks) ||
+            !imported.blocks.every((block) => Number.isFinite(block.id) &&
+              ["heading", "paragraph", "button", "image"].includes(block.type) &&
+              typeof block.label === "string")) {
+          throw new Error("Invalid project file");
+        }
+        setPast([]);
+        setFuture([]);
+        setSiteName(imported.siteName);
+        setBlocks(imported.blocks);
+        setSelected(imported.blocks[0]?.id ?? 0);
+        setNotice("Project imported. It will be saved in this browser.");
+      } catch {
+        setNotice("That file is not a valid Nexus Builder project backup.");
+      }
+      event.target.value = "";
+    };
+    reader.onerror = () => setNotice("Could not read that project file.");
+    reader.readAsText(file);
+  }
 
   const commitBlocks = useCallback((next: Block[]) => {
     setPast((history) => [...history.slice(-49), blocks]);
@@ -157,6 +249,9 @@ export default function Home() {
         </div>
         <div className="flex items-center gap-2">
           {!preview && <>
+            <span className="hidden text-[10px] text-slate-400 sm:inline" aria-live="polite">{saveStatus}</span>
+            <button onClick={exportProject} title="Download a project backup" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Export</button>
+            <label className="cursor-pointer rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Import<input type="file" accept="application/json,.json" onChange={importProject} className="hidden" /></label>
             <button disabled={!past.length} onClick={undo} title="Undo (Ctrl/Cmd + Z)" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-30">↶ Undo</button>
             <button disabled={!future.length} onClick={redo} title="Redo (Ctrl/Cmd + Shift + Z)" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-30">↷ Redo</button>
           </>}
@@ -214,7 +309,7 @@ export default function Home() {
         </aside>}
       </div>
       {notice && <div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-3 text-xs text-white shadow-lg"><div className="flex items-center gap-4">{notice}<button onClick={() => setNotice("")} className="font-bold text-slate-300">✕</button></div></div>}
-      <footer className="flex h-9 items-center justify-between border-t border-line bg-white px-5 text-[10px] text-slate-400"><span>Prototype · changes are not saved to an account yet</span><span>{blocks.length} elements on page</span></footer>
+      <footer className="flex h-9 items-center justify-between border-t border-line bg-white px-5 text-[10px] text-slate-400"><span>Browser autosave · this project is stored on this device</span><span>{blocks.length} elements on page</span></footer>
     </main>
   );
 }
