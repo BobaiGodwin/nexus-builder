@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 type BlockType = "heading" | "paragraph" | "button" | "image";
 type BlockStyle = { color?: string; backgroundColor?: string; fontSize?: number; textAlign?: "left" | "center" | "right"; padding?: number };
-type Block = { id: number; type: BlockType; label: string; style?: BlockStyle };
+type Block = { id: number; type: BlockType; label: string; style?: BlockStyle; src?: string };
 type DragPayload = { kind: "new"; type: BlockType } | { kind: "move"; id: number };
 type Device = "desktop" | "tablet" | "mobile";
 type SavedProject = { version: 1; siteName: string; blocks: Block[]; updatedAt: string };
@@ -283,6 +283,23 @@ export default function Home() {
     setDropIndex(null);
   }
 
+  function updateImageSource(id: number, src: string) {
+    const next = blocks.map((block) => block.id === id ? { ...block, src } : block);
+    commitBlocks(next);
+  }
+
+  function handleImageUpload(id: number, event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { setNotice("Choose a valid image file."); event.target.value = ""; return; }
+    if (file.size > 1.5 * 1024 * 1024) { setNotice("Image files must be 1.5 MB or smaller to fit browser storage."); event.target.value = ""; return; }
+    const reader = new FileReader();
+    reader.onload = () => { if (typeof reader.result === "string") { updateImageSource(id, reader.result); setNotice("Image added to this project."); } };
+    reader.onerror = () => setNotice("Could not read that image file.");
+    reader.readAsDataURL(file);
+    event.target.value = "";
+  }
+
   function updateBlockStyle(id: number, patch: Partial<BlockStyle>) {
     const next = blocks.map((block) => block.id === id ? { ...block, style: { ...block.style, ...patch } } : block);
     commitBlocks(next);
@@ -364,7 +381,7 @@ export default function Home() {
                   {block.type === "heading" && <h1 contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} style={{ color: block.style?.color, backgroundColor: block.style?.backgroundColor, fontSize: block.style?.fontSize }} className={`block font-bold leading-tight tracking-tight text-slate-900 outline-none ${device === "mobile" ? "text-3xl" : "text-4xl sm:text-5xl"}`}>{block.label}</h1>}
                   {block.type === "paragraph" && <p contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} style={{ color: block.style?.color, backgroundColor: block.style?.backgroundColor, fontSize: block.style?.fontSize }} className="mx-auto block max-w-xl leading-7 text-slate-500 outline-none">{block.label}</p>}
                   {block.type === "button" && <span contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} style={{ color: block.style?.color ?? "#ffffff", backgroundColor: block.style?.backgroundColor ?? "#4338ca", fontSize: block.style?.fontSize }} className="inline-flex rounded-lg px-6 py-3 font-semibold outline-none">{block.label}</span>}
-                  {block.type === "image" && <span style={{ backgroundColor: block.style?.backgroundColor ?? "#f1f5f9", color: block.style?.color ?? "#94a3b8" }} className="flex h-40 w-full items-center justify-center rounded-xl text-sm">▧ {block.label}</span>}
+                  {block.type === "image" && (block.src ? <img src={block.src} alt={block.label} style={{ backgroundColor: block.style?.backgroundColor }} className="mx-auto max-h-96 w-full rounded-xl object-cover" /> : <span style={{ backgroundColor: block.style?.backgroundColor ?? "#f1f5f9", color: block.style?.color ?? "#94a3b8" }} className="flex h-40 w-full items-center justify-center rounded-xl text-sm">▧ {block.label}</span>)}
                   {!preview && <span className="pointer-events-none absolute -right-2 -top-2 hidden rounded bg-slate-800 px-1.5 py-1 text-[9px] text-white group-hover:block">Drag</span>}
                 </div>
               </div>)}
@@ -379,6 +396,12 @@ export default function Home() {
           <div className="mt-7"><h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Properties</h2>{activeBlock ? <div>
             <label className="mb-2 block text-[11px] font-semibold capitalize text-slate-600">Selected {selectedLabel}</label>
             <textarea value={activeBlock.label} onChange={(event) => updateBlock(activeBlock.id, event.target.value)} className="min-h-24 w-full rounded-lg border border-line p-3 text-xs outline-none focus:border-brand" />
+            {activeBlock.type === "image" && <div className="mt-3 space-y-2">
+              <label className="block text-[10px] font-semibold text-slate-500">Image URL</label>
+              <input type="url" value={activeBlock.src?.startsWith("data:") ? "" : activeBlock.src ?? ""} onChange={(event) => updateImageSource(activeBlock.id, event.target.value)} placeholder="https://example.com/image.jpg" className="w-full rounded-lg border border-line p-2.5 text-xs outline-none focus:border-brand" />
+              <label className="block cursor-pointer rounded-lg border border-dashed border-line px-3 py-3 text-center text-[11px] font-semibold text-slate-600 hover:border-brand hover:bg-indigo-50/30">Upload image (max 1.5 MB)<input type="file" accept="image/*" onChange={(event) => handleImageUpload(activeBlock.id, event)} className="hidden" /></label>
+              {activeBlock.src && <button onClick={() => updateImageSource(activeBlock.id, "")} className="text-[10px] font-semibold text-rose-600">Remove image</button>}
+            </div>}
             <div className="mt-4 border-t border-line pt-4">
               <h3 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">Appearance</h3>
               <div className="grid grid-cols-2 gap-3">
