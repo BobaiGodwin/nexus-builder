@@ -148,9 +148,14 @@ export default function Home() {
   }
 
   function openProject(project: LibraryProject) {
-    setProjectId(project.id); window.localStorage.setItem(ACTIVE_KEY, project.id); setSiteName(project.siteName); setBlocks(project.blocks);
-    setSelected(project.blocks[0]?.id ?? 0); setPast([]); setFuture([]);
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+    const restoredPages = project.pages?.length ? project.pages : [{ id: "page-home", name: "Home", blocks: project.blocks }];
+    const restoredPage = restoredPages.find((page) => page.id === project.activePageId) ?? restoredPages[0];
+    const restoredProject = { ...project, version: 2 as const, pages: restoredPages, activePageId: restoredPage.id, blocks: restoredPage.blocks };
+    setProjectId(project.id); window.localStorage.setItem(ACTIVE_KEY, project.id); setSiteName(project.siteName);
+    setPages(restoredPages); setActivePageId(restoredPage.id); setBlocks(restoredPage.blocks);
+    setSelected(restoredPage.blocks[0]?.id ?? 0); setPast([]); setFuture([]);
+    setPublishedSlug(window.localStorage.getItem("nexus-builder:published:" + project.id) ?? "");
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(restoredProject));
     setShowDashboard(false); setNotice(`Opened ${project.siteName}.`);
   }
 
@@ -413,13 +418,15 @@ export default function Home() {
             <button disabled={!future.length} onClick={redo} title="Redo (Ctrl/Cmd + Shift + Z)" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-30">↷ Redo</button>
           </>}
           <button onClick={() => setPreview((value) => !value)} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">{preview ? "Back to editor" : "Preview"}</button>
+          {publishedSlug && !preview && <a href={"/site/" + publishedSlug} target="_blank" rel="noreferrer" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-brand hover:bg-indigo-50">View live site ↗</a>}
           <button onClick={publishProject} disabled={isPublishing} className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-600 disabled:cursor-wait disabled:opacity-60">{isPublishing ? "Publishing…" : publishedSlug ? "Update published site" : "Publish"}</button>
         </div>
       </header>
 
       <div className={preview ? "grid flex-1 grid-cols-1" : "grid flex-1 grid-cols-1 lg:grid-cols-[230px_minmax(0,1fr)_280px]"}>
         {!preview && <aside className="border-b border-line bg-white p-4 lg:border-b-0 lg:border-r">
-                    <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Site pages</div>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               {pages.map((page) => <div key={page.id} className={"flex items-center rounded-lg border " + (activePageId === page.id ? "border-brand bg-indigo-50" : "border-line bg-white")}>
                 <button onClick={() => switchPage(page.id)} className={"px-3 py-2 text-xs font-semibold " + (activePageId === page.id ? "text-brand" : "text-slate-500")}>{page.name}</button>
