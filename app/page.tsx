@@ -110,17 +110,19 @@ export default function Home() {
 
   function createProject() {
     const id = `project-${Date.now()}`;
-    const project: LibraryProject = { id, version: 1, siteName: "Untitled website", blocks: [
+    const initialBlocks: Block[] = [
       { id: Date.now() + 1, type: "heading", label: "Your next big idea starts here." },
       { id: Date.now() + 2, type: "paragraph", label: "A clear message about what you do, who you help, and why it matters." },
       { id: Date.now() + 3, type: "button", label: "Get started" },
-    ], updatedAt: new Date().toISOString() };
+    ];
+    const homePage: SitePage = { id: "page-home", name: "Home", blocks: initialBlocks };
+    const project: LibraryProject = { id, version: 2, siteName: "Untitled website", blocks: initialBlocks, pages: [homePage], activePageId: homePage.id, updatedAt: new Date().toISOString() };
     setProjects((current) => {
       const next = [project, ...current];
       window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
       return next;
     });
-    setProjectId(id); window.localStorage.setItem(ACTIVE_KEY, id); setSiteName(project.siteName); setBlocks(project.blocks); setSelected(project.blocks[0].id);
+    setProjectId(id); window.localStorage.setItem(ACTIVE_KEY, id); setSiteName(project.siteName); setBlocks(project.blocks); setPages(project.pages); setActivePageId(project.activePageId); setSelected(project.blocks[0].id);
     setPast([]); setFuture([]); setShowDashboard(false); setNotice("New project created.");
   }
 
