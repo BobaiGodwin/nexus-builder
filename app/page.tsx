@@ -52,6 +52,7 @@ export default function Home() {
   const [activePageId, setActivePageId] = useState("page-home");
   const [publishedSlug, setPublishedSlug] = useState("");
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
 
   const activeBlock = blocks.find((block) => block.id === selected);
   const selectedLabel = useMemo(() => activeBlock?.type ?? "Nothing selected", [activeBlock]);
@@ -111,6 +112,48 @@ export default function Home() {
   }, [blocks, siteName, hydrated, projectId, pages, activePageId]);
 
   useEffect(() => { if (hydrated) setPublishedSlug(window.localStorage.getItem("nexus-builder:published:" + projectId) ?? ""); }, [projectId, hydrated]);
+
+  async function generateWebsite() {
+    if (isGenerating) return;
+    if (prompt.trim().length < 10) {
+      setNotice("Describe the website you want to create in at least 10 characters.");
+      return;
+    }
+    setIsGenerating(true);
+    setNotice("AI is designing your website. This may take a few seconds.");
+    try {
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: prompt.trim(), siteName }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "AI generation failed.");
+      if (!result || typeof result.siteName !== "string" || !Array.isArray(result.pages) || !result.pages.length) {
+        throw new Error("The AI returned an incomplete website. Try again with a clearer brief.");
+      }
+      const stamp = Date.now();
+      const generatedPages: SitePage[] = result.pages.map((page: { name: string; blocks: Array<Omit<Block, "id">> }, pageIndex: number) => ({
+        id: `page-${stamp}-${pageIndex}`,
+        name: page.name,
+        blocks: page.blocks.map((block, blockIndex) => ({ ...block, id: stamp + pageIndex * 100 + blockIndex + 1 })),
+      }));
+      setSiteName(result.siteName);
+      setPages(generatedPages);
+      setActivePageId(generatedPages[0].id);
+      setBlocks(generatedPages[0].blocks);
+      setSelected(generatedPages[0].blocks[0]?.id ?? 0);
+      setPast([]);
+      setFuture([]);
+      setPreview(false);
+      setPrompt("");
+      setNotice(`AI created ${generatedPages.length} page${generatedPages.length === 1 ? "" : "s"}. Review and customize your website.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "AI generation failed. Try again.");
+    } finally {
+      setIsGenerating(false);
+    }
+  }
 
   async function publishProject() {
     if (isPublishing) return;
@@ -474,7 +517,7 @@ export default function Home() {
 
         {!preview && <aside className="border-t border-line bg-white p-4 lg:border-l lg:border-t-0">
           <div className="mb-5 flex items-center gap-2"><div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-100 text-xs text-brand">✦</div><div><h2 className="text-xs font-bold text-slate-800">AI assistant</h2><p className="text-[10px] text-slate-400">Your creative co-pilot</p></div></div>
-          <div className="rounded-xl border border-line bg-slate-50 p-3"><div className="text-xs font-semibold text-slate-700">What would you like to build?</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Describe your website. AI generation will be connected in a later milestone.</p><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="e.g. Create a modern portfolio for a photographer..." className="mt-3 min-h-28 w-full resize-none rounded-lg border border-line bg-white p-3 text-xs outline-none focus:border-brand" /><button onClick={() => setNotice("AI generation is not connected yet. This prompt has not been submitted.")} className="mt-2 w-full rounded-lg bg-brand px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-600">Generate with AI ↗</button></div>
+          <div className="rounded-xl border border-line bg-slate-50 p-3"><div className="text-xs font-semibold text-slate-700">What would you like to build?</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Describe your idea. AI will create the website pages, layout structure, and first-draft copy for you to edit.</p><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="e.g. Create a modern portfolio for a photographer with a home page, gallery, about section and contact page..." className="mt-3 min-h-28 w-full resize-none rounded-lg border border-line bg-white p-3 text-xs outline-none focus:border-brand" /><button disabled={isGenerating || prompt.trim().length < 10} onClick={generateWebsite} className="mt-2 w-full rounded-lg bg-brand px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-50">{isGenerating ? "Generating website…" : "Generate with AI ↗"}</button><p className="mt-2 text-[10px] leading-4 text-slate-400">AI-generated pages replace the current draft. You can undo individual edits after generation.</p></div>
           <div className="mt-7"><h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Properties</h2>{activeBlock ? <div>
             <label className="mb-2 block text-[11px] font-semibold capitalize text-slate-600">Selected {selectedLabel}</label>
             <textarea value={activeBlock.label} onChange={(event) => updateBlock(activeBlock.id, event.target.value)} className="min-h-24 w-full rounded-lg border border-line p-3 text-xs outline-none focus:border-brand" />
