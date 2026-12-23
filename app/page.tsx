@@ -7,6 +7,8 @@ type Block = { id: number; type: BlockType; label: string };
 type DragPayload = { kind: "new"; type: BlockType } | { kind: "move"; id: number };
 type Device = "desktop" | "tablet" | "mobile";
 type SavedProject = { version: 1; siteName: string; blocks: Block[]; updatedAt: string };
+type LibraryProject = SavedProject & { id: string };
+const LIBRARY_KEY = "nexus-builder:projects:v1";
 const STORAGE_KEY = "nexus-builder:project:v1";
 
 const starters: Array<{ type: BlockType; label: string; icon: string }> = [
@@ -40,6 +42,9 @@ export default function Home() {
   const [notice, setNotice] = useState("");
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState("Loading project…");
+  const [projects, setProjects] = useState<LibraryProject[]>([]);
+  const [projectId, setProjectId] = useState("project-default");
+  const [showDashboard, setShowDashboard] = useState(false);
 
   const activeBlock = blocks.find((block) => block.id === selected);
   const selectedLabel = useMemo(() => activeBlock?.type ?? "Nothing selected", [activeBlock]);
@@ -47,6 +52,11 @@ export default function Home() {
 
   useEffect(() => {
     try {
+      const libraryRaw = window.localStorage.getItem(LIBRARY_KEY);
+      if (libraryRaw) {
+        const library = JSON.parse(libraryRaw) as LibraryProject[];
+        if (Array.isArray(library)) setProjects(library.filter((item) => item && typeof item.id === "string" && typeof item.siteName === "string" && Array.isArray(item.blocks)));
+      }
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as SavedProject;
@@ -79,13 +89,67 @@ export default function Home() {
           updatedAt: new Date().toISOString(),
         };
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+        setProjects((current) => {
+          const entry: LibraryProject = { ...project, id: projectId };
+          const next = [entry, ...current.filter((item) => item.id !== projectId)];
+          window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
+          return next;
+        });
         setSaveStatus("Saved locally");
       } catch {
         setSaveStatus("Could not save locally");
       }
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [blocks, siteName, hydrated]);
+  }, [blocks, siteName, hydrated, projectId]);
+
+  function createProject() {
+    const id = `project-${Date.now()}`;
+    const project: LibraryProject = { id, version: 1, siteName: "Untitled website", blocks: [
+      { id: Date.now() + 1, type: "heading", label: "Your next big idea starts here." },
+      { id: Date.now() + 2, type: "paragraph", label: "A clear message about what you do, who you help, and why it matters." },
+      { id: Date.now() + 3, type: "button", label: "Get started" },
+    ], updatedAt: new Date().toISOString() };
+    setProjects((current) => {
+      const next = [project, ...current];
+      window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
+      return next;
+    });
+    setProjectId(id); setSiteName(project.siteName); setBlocks(project.blocks); setSelected(project.blocks[0].id);
+    setPast([]); setFuture([]); setShowDashboard(false); setNotice("New project created.");
+  }
+
+  function openProject(project: LibraryProject) {
+    setProjectId(project.id); setSiteName(project.siteName); setBlocks(project.blocks);
+    setSelected(project.blocks[0]?.id ?? 0); setPast([]); setFuture([]);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+    setShowDashboard(false); setNotice(`Opened ${project.siteName}.`);
+  }
+
+  function duplicateProject(project: LibraryProject) {
+    const copy: LibraryProject = { ...project, id: `project-${Date.now()}`, siteName: `${project.siteName} copy`, blocks: project.blocks.map((block) => ({ ...block, id: block.id + Date.now() })), updatedAt: new Date().toISOString() };
+    setProjects((current) => { const next = [copy, ...current]; window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next)); return next; });
+    setNotice("Project duplicated.");
+  }
+
+  function renameProject(id: string) {
+    const target = projects.find((item) => item.id === id);
+    if (!target) return;
+    const name = window.prompt("Enter a new project name", target.siteName);
+    if (name === null || !name.trim()) return;
+    setProjects((current) => { const next = current.map((item) => item.id === id ? { ...item, siteName: name.trim(), updatedAt: new Date().toISOString() } : item); window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next)); return next; });
+    if (projectId === id) setSiteName(name.trim());
+  }
+
+  function deleteProject(id: string) {
+    if (!window.confirm("Delete this project from this browser? This cannot be undone.")) return;
+    const next = projects.filter((item) => item.id !== id);
+    setProjects(next); window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
+    if (projectId === id) {
+      if (next[0]) openProject(next[0]);
+      else createProject();
+    }
+  }
 
   function exportProject() {
     const project: SavedProject = {
@@ -243,6 +307,7 @@ export default function Home() {
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-lg font-bold text-white">N</div>
           <div><div className="text-sm font-bold tracking-tight">nexus builder</div><div className="text-[11px] text-muted">Visual website studio</div></div>
+          <button onClick={() => setShowDashboard(true)} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Projects</button>
           <div className="mx-2 hidden h-7 w-px bg-line sm:block" />
           <input aria-label="Website name" value={siteName} onChange={(event) => setSiteName(event.target.value)} className="w-44 rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm font-medium outline-none hover:border-line focus:border-brand" />
           <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-700">{preview ? "Preview" : "Draft"}</span>
@@ -308,6 +373,21 @@ export default function Home() {
           </div> : <p className="text-xs text-slate-400">Select an element to edit its properties.</p>}</div>
         </aside>}
       </div>
+      {showDashboard && <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/40 p-4">
+        <section role="dialog" aria-modal="true" aria-label="Project dashboard" className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="text-lg font-bold text-slate-900">Your projects</h2><p className="mt-1 text-xs text-slate-500">Projects are saved in this browser on this device.</p></div>
+            <div className="flex gap-2"><button onClick={createProject} className="rounded-lg bg-brand px-4 py-2.5 text-xs font-semibold text-white">+ New project</button><button onClick={() => setShowDashboard(false)} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600">Close</button></div>
+          </div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            {projects.map((project) => <article key={project.id} className={`rounded-xl border p-4 ${project.id === projectId ? "border-brand bg-indigo-50/40" : "border-line"}`}>
+              <div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="truncate text-sm font-semibold text-slate-800">{project.siteName}</h3><p className="mt-1 text-[11px] text-slate-400">{project.blocks.length} elements · Updated {new Date(project.updatedAt).toLocaleDateString()}</p></div>{project.id === projectId && <span className="rounded-full bg-indigo-100 px-2 py-1 text-[9px] font-semibold text-indigo-700">Open</span>}</div>
+              <div className="mt-4 flex flex-wrap gap-3 text-[11px] font-semibold"><button onClick={() => openProject(project)} className="text-brand">Open</button><button onClick={() => renameProject(project.id)} className="text-slate-500">Rename</button><button onClick={() => duplicateProject(project)} className="text-slate-500">Duplicate</button><button onClick={() => deleteProject(project.id)} className="text-rose-600">Delete</button></div>
+            </article>)}
+            {projects.length === 0 && <div className="rounded-xl border border-dashed border-line p-8 text-center sm:col-span-2"><p className="text-sm font-semibold text-slate-700">No saved projects yet</p><p className="mt-1 text-xs text-slate-500">Create a project to start building your website.</p></div>}
+          </div>
+        </section>
+      </div>}
       {notice && <div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-3 text-xs text-white shadow-lg"><div className="flex items-center gap-4">{notice}<button onClick={() => setNotice("")} className="font-bold text-slate-300">✕</button></div></div>}
       <footer className="flex h-9 items-center justify-between border-t border-line bg-white px-5 text-[10px] text-slate-400"><span>Browser autosave · this project is stored on this device</span><span>{blocks.length} elements on page</span></footer>
     </main>
