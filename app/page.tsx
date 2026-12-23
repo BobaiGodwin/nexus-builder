@@ -50,6 +50,8 @@ export default function Home() {
   const [showDashboard, setShowDashboard] = useState(false);
   const [pages, setPages] = useState<SitePage[]>([{ id: "page-home", name: "Home", blocks: [] }]);
   const [activePageId, setActivePageId] = useState("page-home");
+  const [publishedSlug, setPublishedSlug] = useState("");
+  const [isPublishing, setIsPublishing] = useState(false);
 
   const activeBlock = blocks.find((block) => block.id === selected);
   const selectedLabel = useMemo(() => activeBlock?.type ?? "Nothing selected", [activeBlock]);
@@ -108,6 +110,25 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [blocks, siteName, hydrated, projectId, pages, activePageId]);
 
+  useEffect(() => { if (hydrated) setPublishedSlug(window.localStorage.getItem("nexus-builder:published:" + projectId) ?? ""); }, [projectId, hydrated]);
+
+  async function publishProject() {
+    if (isPublishing) return;
+    setIsPublishing(true);
+    const slug = publishedSlug || crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+    const syncedPages = pages.map((page) => page.id === activePageId ? { ...page, blocks } : page);
+    try {
+      const response = await fetch("/api/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, siteName, pages: syncedPages }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not publish website.");
+      setPublishedSlug(slug);
+      window.localStorage.setItem("nexus-builder:published:" + projectId, slug);
+      setNotice("Website published: " + window.location.origin + "/site/" + slug);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Publishing failed. Try again.");
+    } finally { setIsPublishing(false); }
+  }
+
   function createProject() {
     const id = `project-${Date.now()}`;
     const initialBlocks: Block[] = [
@@ -122,7 +143,7 @@ export default function Home() {
       window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
       return next;
     });
-    setProjectId(id); window.localStorage.setItem(ACTIVE_KEY, id); setSiteName(project.siteName); setBlocks(project.blocks); setPages(project.pages); setActivePageId(project.activePageId); setSelected(project.blocks[0].id);
+    setProjectId(id); window.localStorage.setItem(ACTIVE_KEY, id); setSiteName(project.siteName); setBlocks(project.blocks); setPages(project.pages); setActivePageId(project.activePageId); setPublishedSlug(""); setSelected(project.blocks[0].id);
     setPast([]); setFuture([]); setShowDashboard(false); setNotice("New project created.");
   }
 
@@ -392,7 +413,7 @@ export default function Home() {
             <button disabled={!future.length} onClick={redo} title="Redo (Ctrl/Cmd + Shift + Z)" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-30">↷ Redo</button>
           </>}
           <button onClick={() => setPreview((value) => !value)} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">{preview ? "Back to editor" : "Preview"}</button>
-          <button onClick={() => setNotice("Publishing is not connected yet. Your work remains in this browser session.")} className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-600">Publish</button>
+          <button onClick={publishProject} disabled={isPublishing} className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-600 disabled:cursor-wait disabled:opacity-60">{isPublishing ? "Publishing…" : publishedSlug ? "Update published site" : "Publish"}</button>
         </div>
       </header>
 
@@ -414,7 +435,7 @@ export default function Home() {
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-sm font-bold text-slate-600">{item.icon}</span><span className="text-xs font-semibold text-slate-700">{item.label}</span>
             </button>)}
           </div>
-          <div className="mt-8"><h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Pages</h2><button className="flex w-full items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2.5 text-left text-xs font-semibold text-indigo-700">▤ Home</button><button onClick={() => setNotice("Multiple-page websites are coming in a later milestone.")} className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs text-slate-500 hover:bg-slate-50">＋ Add page</button></div>
+
           <div className="mt-8 rounded-xl bg-slate-50 p-3"><div className="text-xs font-semibold text-slate-700">Editor shortcuts</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Double-click text to edit on canvas. Ctrl/Cmd + Z to undo, Shift + Z to redo. Select an element to duplicate or delete it.</p></div>
         </aside>}
 
