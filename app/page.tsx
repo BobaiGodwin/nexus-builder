@@ -284,6 +284,20 @@ export default function Home() {
   }
 
   function updateImageSource(id: number, src: string) {
+    if (src && !src.startsWith("data:image/")) {
+      try {
+        const parsed = new URL(src);
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Unsupported protocol");
+      } catch {
+        setNotice("Use a valid HTTP or HTTPS image URL.");
+        return;
+      }
+    }
+    const otherImageData = blocks.filter((block) => block.id !== id && block.src?.startsWith("data:image/")).reduce((total, block) => total + (block.src?.length ?? 0), 0);
+    if (src.startsWith("data:image/") && otherImageData + src.length > 3_000_000) {
+      setNotice("The combined uploaded images exceed the browser storage limit. Use smaller images or image URLs.");
+      return;
+    }
     const next = blocks.map((block) => block.id === id ? { ...block, src } : block);
     commitBlocks(next);
   }
