@@ -7,7 +7,8 @@ type BlockStyle = { color?: string; backgroundColor?: string; fontSize?: number;
 type Block = { id: number; type: BlockType; label: string; style?: BlockStyle; src?: string };
 type DragPayload = { kind: "new"; type: BlockType } | { kind: "move"; id: number };
 type Device = "desktop" | "tablet" | "mobile";
-type SavedProject = { version: 1; siteName: string; blocks: Block[]; updatedAt: string };
+type SitePage = { id: string; name: string; blocks: Block[] };
+type SavedProject = { version: 2; siteName: string; blocks: Block[]; pages: SitePage[]; activePageId: string; updatedAt: string };
 type LibraryProject = SavedProject & { id: string };
 const LIBRARY_KEY = "nexus-builder:projects:v1";
 const ACTIVE_KEY = "nexus-builder:active-project:v1";
@@ -47,6 +48,8 @@ export default function Home() {
   const [projects, setProjects] = useState<LibraryProject[]>([]);
   const [projectId, setProjectId] = useState("project-default");
   const [showDashboard, setShowDashboard] = useState(false);
+  const [pages, setPages] = useState<SitePage[]>([{ id: "page-home", name: "Home", blocks: [] }]);
+  const [activePageId, setActivePageId] = useState("page-home");
 
   const activeBlock = blocks.find((block) => block.id === selected);
   const selectedLabel = useMemo(() => activeBlock?.type ?? "Nothing selected", [activeBlock]);
@@ -63,14 +66,15 @@ export default function Home() {
       }
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const saved = JSON.parse(raw) as SavedProject;
-        if (saved.version === 1 && typeof saved.siteName === "string" && Array.isArray(saved.blocks) &&
+        const saved = JSON.parse(raw) as SavedProject | { version: 1; siteName: string; blocks: Block[]; updatedAt: string };
+        if ((saved.version === 1 || saved.version === 2) && typeof saved.siteName === "string" && Array.isArray(saved.blocks) &&
             saved.blocks.every((block) => Number.isFinite(block.id) &&
               ["heading", "paragraph", "button", "image"].includes(block.type) &&
               typeof block.label === "string")) {
           setSiteName(saved.siteName);
-          setBlocks(saved.blocks);
-          setSelected(saved.blocks[0]?.id ?? 0);
+          const restoredPages = saved.version === 2 && Array.isArray(saved.pages) && saved.pages.length ? saved.pages : [{ id: "page-home", name: "Home", blocks: saved.blocks }];
+          const restoredActive = restoredPages.find((page) => page.id === (saved.version === 2 ? saved.activePageId : "page-home")) ?? restoredPages[0];
+          setPages(restoredPages); setActivePageId(restoredActive.id); setBlocks(restoredActive.blocks); setSelected(restoredActive.blocks[0]?.id ?? 0);
         }
       }
       setSaveStatus("Saved locally");
@@ -86,12 +90,8 @@ export default function Home() {
     setSaveStatus("Saving…");
     const timer = window.setTimeout(() => {
       try {
-        const project: SavedProject = {
-          version: 1,
-          siteName,
-          blocks,
-          updatedAt: new Date().toISOString(),
-        };
+        const syncedPages = pages.map((page) => page.id === activePageId ? { ...page, blocks } : page);
+        const project: SavedProject = { version: 2, siteName, blocks, pages: syncedPages, activePageId, updatedAt: new Date().toISOString() };
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
         window.localStorage.setItem(ACTIVE_KEY, projectId);
         setProjects((current) => {
@@ -106,7 +106,7 @@ export default function Home() {
       }
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [blocks, siteName, hydrated, projectId]);
+  }, [blocks, siteName, hydrated, projectId, pages, activePageId]);
 
   function createProject() {
     const id = `project-${Date.now()}`;
@@ -156,13 +156,34 @@ export default function Home() {
     }
   }
 
+  function switchPage(id: string) {
+    const target = pages.find((page) => page.id === id);
+    if (!target || id === activePageId) return;
+    setPages((current) => current.map((page) => page.id === activePageId ? { ...page, blocks } : page));
+    setActivePageId(id); setBlocks(target.blocks); setSelected(target.blocks[0]?.id ?? 0); setPast([]); setFuture([]);
+  }
+
+  function addPage() {
+    const id = "page-" + Date.now();
+    const page: SitePage = { id, name: "Page " + (pages.length + 1), blocks: [] };
+    setPages((current) => [...current.map((item) => item.id === activePageId ? { ...item, blocks } : item), page]);
+    setActivePageId(id); setBlocks([]); setSelected(0); setPast([]); setFuture([]);
+  }
+
+  function renamePage(id: string) {
+    const page = pages.find((item) => item.id === id); if (!page) return;
+    const name = window.prompt("Enter page name", page.name); if (!name || !name.trim()) return;
+    setPages((current) => current.map((item) => item.id === id ? { ...item, name: name.trim() } : item));
+  }
+
+  function removePage(id: string) {
+    if (pages.length <= 1) { setNotice("A website must have at least one page."); return; }
+    const page = pages.find((item) => item.id === id); if (!page || !window.confirm("Delete the " + page.name + " page? This cannot be undone.")) return;
+    const remaining = pages.filter((item) => item.id !== id); setPages(remaining);
+    if (activePageId === id) { const next = remaining[0]; setActivePageId(next.id); setBlocks(next.blocks); setSelected(next.blocks[0]?.id ?? 0); setPast([]); setFuture([]); }
+  }
   function exportProject() {
-    const project: SavedProject = {
-      version: 1,
-      siteName,
-      blocks,
-      updatedAt: new Date().toISOString(),
-    };
+    const project: SavedProject = { version: 2, siteName, blocks, pages: pages.map((page) => page.id === activePageId ? { ...page, blocks } : page), activePageId, updatedAt: new Date().toISOString() };
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -180,7 +201,7 @@ export default function Home() {
     reader.onload = () => {
       try {
         const imported = JSON.parse(String(reader.result)) as SavedProject;
-        if (imported.version !== 1 || typeof imported.siteName !== "string" ||
+        if (![1, 2].includes(imported.version) || typeof imported.siteName !== "string" ||
             !Array.isArray(imported.blocks) ||
             !imported.blocks.every((block) => Number.isFinite(block.id) &&
               ["heading", "paragraph", "button", "image"].includes(block.type) &&
@@ -190,8 +211,9 @@ export default function Home() {
         setPast([]);
         setFuture([]);
         setSiteName(imported.siteName);
-        setBlocks(imported.blocks);
-        setSelected(imported.blocks[0]?.id ?? 0);
+        const importedPages = imported.version === 2 && Array.isArray(imported.pages) && imported.pages.length ? imported.pages : [{ id: "page-home", name: "Home", blocks: imported.blocks }];
+        const importedActive = importedPages.find((page) => page.id === (imported.version === 2 ? imported.activePageId : "page-home")) ?? importedPages[0];
+        setPages(importedPages); setActivePageId(importedActive.id); setBlocks(importedActive.blocks); setSelected(importedActive.blocks[0]?.id ?? 0);
         setNotice("Project imported. It will be saved in this browser.");
       } catch {
         setNotice("That file is not a valid Nexus Builder project backup.");
@@ -206,7 +228,8 @@ export default function Home() {
     setPast((history) => [...history.slice(-49), blocks]);
     setFuture([]);
     setBlocks(next);
-  }, [blocks]);
+    setPages((current) => current.map((page) => page.id === activePageId ? { ...page, blocks: next } : page));
+  }, [blocks, activePageId]);
 
   const undo = useCallback(() => {
     setPast((history) => {
@@ -214,10 +237,11 @@ export default function Home() {
       const previous = history[history.length - 1];
       setFuture((redo) => [blocks, ...redo].slice(0, 50));
       setBlocks(previous);
+      setPages((current) => current.map((page) => page.id === activePageId ? { ...page, blocks: previous } : page));
       setSelected((current) => previous.some((block) => block.id === current) ? current : previous[0]?.id ?? 0);
       return history.slice(0, -1);
     });
-  }, [blocks]);
+  }, [blocks, activePageId]);
 
   const redo = useCallback(() => {
     setFuture((history) => {
@@ -225,10 +249,11 @@ export default function Home() {
       const next = history[0];
       setPast((undoHistory) => [...undoHistory, blocks].slice(-50));
       setBlocks(next);
+      setPages((current) => current.map((page) => page.id === activePageId ? { ...page, blocks: next } : page));
       setSelected((current) => next.some((block) => block.id === current) ? current : next[0]?.id ?? 0);
       return history.slice(1);
     });
-  }, [blocks]);
+  }, [blocks, activePageId]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -368,7 +393,17 @@ export default function Home() {
 
       <div className={preview ? "grid flex-1 grid-cols-1" : "grid flex-1 grid-cols-1 lg:grid-cols-[230px_minmax(0,1fr)_280px]"}>
         {!preview && <aside className="border-b border-line bg-white p-4 lg:border-b-0 lg:border-r">
-          <div className="mb-4 flex items-center justify-between"><h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Elements</h2><span className="text-[10px] text-slate-400">Drag onto page</span></div>
+                    <div className="mb-4 flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              {pages.map((page) => <div key={page.id} className={"flex items-center rounded-lg border " + (activePageId === page.id ? "border-brand bg-indigo-50" : "border-line bg-white")}>
+                <button onClick={() => switchPage(page.id)} className={"px-3 py-2 text-xs font-semibold " + (activePageId === page.id ? "text-brand" : "text-slate-500")}>{page.name}</button>
+                {!preview && <button title={"Rename " + page.name} onClick={() => renamePage(page.id)} className="px-1.5 text-[10px] text-slate-400 hover:text-slate-700">✎</button>}
+                {!preview && pages.length > 1 && <button title={"Delete " + page.name} onClick={() => removePage(page.id)} className="px-1.5 pr-2 text-[10px] text-slate-400 hover:text-rose-600">×</button>}
+              </div>)}
+            </div>
+            {!preview && <button onClick={addPage} className="rounded-lg border border-dashed border-brand px-3 py-2 text-xs font-semibold text-brand hover:bg-indigo-50">+ Add page</button>}
+          </div>
+<div className="mb-4 flex items-center justify-between"><h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Elements</h2><span className="text-[10px] text-slate-400">Drag onto page</span></div>
           <div className="grid grid-cols-2 gap-2">
             {starters.map((item) => <button key={item.type} draggable onDragStart={(event) => { const payload: DragPayload = { kind: "new", type: item.type }; setDragPayload(payload); event.dataTransfer.setData("application/x-nexus-block", JSON.stringify(payload)); event.dataTransfer.effectAllowed = "copy"; }} onClick={() => addBlock(item.type)} className="flex min-h-20 flex-col items-start justify-between rounded-xl border border-line bg-white p-3 text-left transition hover:border-brand hover:bg-indigo-50/40">
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-sm font-bold text-slate-600">{item.icon}</span><span className="text-xs font-semibold text-slate-700">{item.label}</span>
@@ -380,7 +415,7 @@ export default function Home() {
 
         <section className="min-w-0 p-4 sm:p-6">
           <div className="mx-auto flex max-w-5xl items-center justify-between pb-4">
-            <div><div className="text-xs font-semibold text-slate-700">{preview ? "Previewing home page" : "Home page"}</div><div className="mt-0.5 text-[11px] text-muted">{preview ? "Visitor view" : "Editing · Drag and drop enabled"}</div></div>
+            <div><div className="text-xs font-semibold text-slate-700">{preview ? "Previewing " + (pages.find((page) => page.id === activePageId)?.name ?? "page") : "Editing " + (pages.find((page) => page.id === activePageId)?.name ?? "page")}</div><div className="mt-0.5 text-[11px] text-muted">{preview ? "Visitor view" : "Editing · Drag and drop enabled"}</div></div>
             {!preview && <div className="flex rounded-lg border border-line bg-white p-1 text-[11px]">
               {(["desktop", "tablet", "mobile"] as Device[]).map((value) => <button key={value} onClick={() => setDevice(value)} className={`rounded-md px-3 py-1.5 capitalize ${device === value ? "bg-slate-100 font-semibold text-slate-700" : "text-slate-400"}`}>{value}</button>)}
             </div>}
@@ -447,7 +482,7 @@ export default function Home() {
         </section>
       </div>}
       {notice && <div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-3 text-xs text-white shadow-lg"><div className="flex items-center gap-4">{notice}<button onClick={() => setNotice("")} className="font-bold text-slate-300">✕</button></div></div>}
-      <footer className="flex h-9 items-center justify-between border-t border-line bg-white px-5 text-[10px] text-slate-400"><span>Browser autosave · this project is stored on this device</span><span>{blocks.length} elements on page</span></footer>
+      <footer className="flex h-9 items-center justify-between border-t border-line bg-white px-5 text-[10px] text-slate-400"><span>Browser autosave · this project is stored on this device</span><span>{pages.length} pages · {blocks.length} elements on this page</span></footer>
     </main>
   );
 }
