@@ -7,11 +7,11 @@ const blockSchema = z.object({
   type: z.enum(["heading", "paragraph", "button", "image"]),
   label: z.string().min(1).max(700),
   style: z.object({
-    color: z.string().regex(/^#[0-9a-f]{3,8}$/i).optional(),
-    backgroundColor: z.string().regex(/^#[0-9a-f]{3,8}$/i).optional(),
-    fontSize: z.number().int().min(8).max(72).optional(),
-    textAlign: z.enum(["left", "center", "right"]).optional(),
-    padding: z.number().int().min(0).max(48).optional(),
+    color: z.string().regex(/^#[0-9a-f]{3,8}$/i).nullable().optional(),
+    backgroundColor: z.string().regex(/^#[0-9a-f]{3,8}$/i).nullable().optional(),
+    fontSize: z.number().int().min(8).max(72).nullable().optional(),
+    textAlign: z.enum(["left", "center", "right"]).nullable().optional(),
+    padding: z.number().int().min(0).max(48).nullable().optional(),
   }).optional(),
 });
 
