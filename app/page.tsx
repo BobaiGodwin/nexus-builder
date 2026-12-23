@@ -201,6 +201,7 @@ ${brief}`;
         if (!page || typeof page.name !== "string" || !Array.isArray(page.blocks) || page.blocks.length < 1 || page.blocks.length > 14) {
           throw new Error("Each page needs a name and between 1 and 14 blocks.");
         }
+        const existingPage = pages.find((item) => item.name.trim().toLowerCase() === page.name.trim().toLowerCase());
         return {
           id: `page-${stamp}-${pageIndex}`,
           name: page.name.slice(0, 40),
@@ -208,6 +209,9 @@ ${brief}`;
             if (!block || !allowed.includes(block.type) || typeof block.label !== "string" || !block.label.trim()) {
               throw new Error("A block has an unsupported type or missing text.");
             }
+            const existingImage = block.type === "image"
+              ? existingPage?.blocks.find((existing) => existing.type === "image" && existing.label.trim() === block.label.trim())
+              : undefined;
             const style = block.style && typeof block.style === "object" ? block.style : undefined;
             const safeStyle: BlockStyle | undefined = style ? {
               ...(typeof style.color === "string" && /^#[0-9a-f]{3,8}$/i.test(style.color) ? { color: style.color } : {}),
@@ -216,7 +220,7 @@ ${brief}`;
               ...( ["left", "center", "right"].includes(style.textAlign) ? { textAlign: style.textAlign } : {}),
               ...(Number.isInteger(style.padding) && style.padding >= 0 && style.padding <= 48 ? { padding: style.padding } : {}),
             } : undefined;
-            return { id: stamp + pageIndex * 100 + blockIndex + 1, type: block.type, label: block.label.trim().slice(0, 700), style: safeStyle, ...(block.type === "image" ? { src: "" } : {}) } as Block;
+            return { id: stamp + pageIndex * 100 + blockIndex + 1, type: block.type, label: block.label.trim().slice(0, 700), style: safeStyle, ...(block.type === "image" ? { src: existingImage?.src ?? "" } : {}) } as Block;
           }),
         };
       });
