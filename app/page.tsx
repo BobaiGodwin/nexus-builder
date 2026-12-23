@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type BlockType = "heading" | "paragraph" | "button" | "image";
-type Block = { id: number; type: BlockType; label: string };
+type BlockStyle = { color?: string; backgroundColor?: string; fontSize?: number; textAlign?: "left" | "center" | "right"; padding?: number };
+type Block = { id: number; type: BlockType; label: string; style?: BlockStyle };
 type DragPayload = { kind: "new"; type: BlockType } | { kind: "move"; id: number };
 type Device = "desktop" | "tablet" | "mobile";
 type SavedProject = { version: 1; siteName: string; blocks: Block[]; updatedAt: string };
@@ -282,6 +283,11 @@ export default function Home() {
     setDropIndex(null);
   }
 
+  function updateBlockStyle(id: number, patch: Partial<BlockStyle>) {
+    const next = blocks.map((block) => block.id === id ? { ...block, style: { ...block.style, ...patch } } : block);
+    commitBlocks(next);
+  }
+
   function updateBlock(id: number, value: string) {
     const next = blocks.map((block) => block.id === id ? { ...block, label: value } : block);
     if (next.some((block, index) => block.label !== blocks[index]?.label)) commitBlocks(next);
@@ -354,11 +360,11 @@ export default function Home() {
               <div className="mb-5 rounded-full bg-indigo-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-brand">Welcome to {siteName || "your website"}</div>
               {blocks.map((block, index) => <div key={block.id} className="w-full">
                 {!preview && <div onDragOver={(event) => { event.preventDefault(); setDropIndex(index); }} onDragLeave={() => setDropIndex(null)} onDrop={(event) => handleDrop(event, index)} className={`h-2 rounded-full transition-all ${dropIndex === index ? "my-2 h-3 bg-indigo-300" : "bg-transparent"}`} />}
-                <div draggable={!preview} onDragStart={(event) => { const payload: DragPayload = { kind: "move", id: block.id }; setDragPayload(payload); event.dataTransfer.setData("application/x-nexus-block", JSON.stringify(payload)); event.dataTransfer.effectAllowed = "move"; }} onClick={() => !preview && setSelected(block.id)} className={`group relative mb-3 w-full rounded-lg px-3 py-2 text-center transition ${!preview && selected === block.id ? "outline outline-2 outline-brand/70 outline-offset-2" : !preview ? "hover:outline hover:outline-1 hover:outline-indigo-200" : ""} ${!preview ? "cursor-move" : ""}`}>
-                  {block.type === "heading" && <h1 contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} className={`block font-bold leading-tight tracking-tight text-slate-900 outline-none ${device === "mobile" ? "text-3xl" : "text-4xl sm:text-5xl"}`}>{block.label}</h1>}
-                  {block.type === "paragraph" && <p contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} className="mx-auto block max-w-xl text-base leading-7 text-slate-500 outline-none">{block.label}</p>}
-                  {block.type === "button" && <span contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} className="inline-flex rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white outline-none">{block.label}</span>}
-                  {block.type === "image" && <span className="flex h-40 w-full items-center justify-center rounded-xl bg-slate-100 text-sm text-slate-400">▧ {block.label}</span>}
+                <div draggable={!preview} onDragStart={(event) => { const payload: DragPayload = { kind: "move", id: block.id }; setDragPayload(payload); event.dataTransfer.setData("application/x-nexus-block", JSON.stringify(payload)); event.dataTransfer.effectAllowed = "move"; }} onClick={() => !preview && setSelected(block.id)} style={{ textAlign: block.style?.textAlign ?? "center", padding: block.style?.padding ?? 8 }} className={`group relative mb-3 w-full rounded-lg transition ${!preview && selected === block.id ? "outline outline-2 outline-brand/70 outline-offset-2" : !preview ? "hover:outline hover:outline-1 hover:outline-indigo-200" : ""} ${!preview ? "cursor-move" : ""}`}>
+                  {block.type === "heading" && <h1 contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} style={{ color: block.style?.color, backgroundColor: block.style?.backgroundColor, fontSize: block.style?.fontSize }} className={`block font-bold leading-tight tracking-tight text-slate-900 outline-none ${device === "mobile" ? "text-3xl" : "text-4xl sm:text-5xl"}`}>{block.label}</h1>}
+                  {block.type === "paragraph" && <p contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} style={{ color: block.style?.color, backgroundColor: block.style?.backgroundColor, fontSize: block.style?.fontSize }} className="mx-auto block max-w-xl leading-7 text-slate-500 outline-none">{block.label}</p>}
+                  {block.type === "button" && <span contentEditable={!preview} suppressContentEditableWarning onDoubleClick={(event) => { event.stopPropagation(); setSelected(block.id); }} onBlur={(event) => updateBlock(block.id, event.currentTarget.textContent || "")} style={{ color: block.style?.color ?? "#ffffff", backgroundColor: block.style?.backgroundColor ?? "#4338ca", fontSize: block.style?.fontSize }} className="inline-flex rounded-lg px-6 py-3 font-semibold outline-none">{block.label}</span>}
+                  {block.type === "image" && <span style={{ backgroundColor: block.style?.backgroundColor ?? "#f1f5f9", color: block.style?.color ?? "#94a3b8" }} className="flex h-40 w-full items-center justify-center rounded-xl text-sm">▧ {block.label}</span>}
                   {!preview && <span className="pointer-events-none absolute -right-2 -top-2 hidden rounded bg-slate-800 px-1.5 py-1 text-[9px] text-white group-hover:block">Drag</span>}
                 </div>
               </div>)}
@@ -373,6 +379,17 @@ export default function Home() {
           <div className="mt-7"><h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Properties</h2>{activeBlock ? <div>
             <label className="mb-2 block text-[11px] font-semibold capitalize text-slate-600">Selected {selectedLabel}</label>
             <textarea value={activeBlock.label} onChange={(event) => updateBlock(activeBlock.id, event.target.value)} className="min-h-24 w-full rounded-lg border border-line p-3 text-xs outline-none focus:border-brand" />
+            <div className="mt-4 border-t border-line pt-4">
+              <h3 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">Appearance</h3>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-[10px] font-medium text-slate-500">Text colour<input aria-label="Text colour" type="color" value={activeBlock.style?.color ?? (activeBlock.type === "button" ? "#ffffff" : "#0f172a")} onChange={(event) => updateBlockStyle(activeBlock.id, { color: event.target.value })} className="mt-1 h-9 w-full cursor-pointer rounded-md border border-line bg-white p-1" /></label>
+                <label className="text-[10px] font-medium text-slate-500">Background<input aria-label="Background colour" type="color" value={activeBlock.style?.backgroundColor ?? "#ffffff"} onChange={(event) => updateBlockStyle(activeBlock.id, { backgroundColor: event.target.value })} className="mt-1 h-9 w-full cursor-pointer rounded-md border border-line bg-white p-1" /></label>
+                <label className="text-[10px] font-medium text-slate-500">Font size<select value={activeBlock.style?.fontSize ?? (activeBlock.type === "heading" ? 48 : activeBlock.type === "button" ? 14 : 16)} onChange={(event) => updateBlockStyle(activeBlock.id, { fontSize: Number(event.target.value) })} className="mt-1 w-full rounded-md border border-line bg-white p-2 text-xs text-slate-700"><option value="12">12 px</option><option value="14">14 px</option><option value="16">16 px</option><option value="20">20 px</option><option value="24">24 px</option><option value="32">32 px</option><option value="40">40 px</option><option value="48">48 px</option><option value="56">56 px</option><option value="64">64 px</option></select></label>
+                <label className="text-[10px] font-medium text-slate-500">Alignment<select value={activeBlock.style?.textAlign ?? "center"} onChange={(event) => updateBlockStyle(activeBlock.id, { textAlign: event.target.value as "left" | "center" | "right" })} className="mt-1 w-full rounded-md border border-line bg-white p-2 text-xs text-slate-700"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+              </div>
+              <label className="mt-3 block text-[10px] font-medium text-slate-500">Spacing <span className="float-right">{activeBlock.style?.padding ?? 8}px</span><input type="range" min="0" max="48" step="4" value={activeBlock.style?.padding ?? 8} onChange={(event) => updateBlockStyle(activeBlock.id, { padding: Number(event.target.value) })} className="mt-2 w-full accent-indigo-600" /></label>
+              <button onClick={() => updateBlockStyle(activeBlock.id, { color: undefined, backgroundColor: undefined, fontSize: undefined, textAlign: "center", padding: 8 })} className="mt-3 text-[10px] font-semibold text-slate-400 hover:text-slate-700">Reset appearance</button>
+            </div>
             <div className="mt-3 flex items-center gap-3"><button onClick={duplicateSelected} className="text-xs font-semibold text-brand hover:text-indigo-700">Duplicate</button><button onClick={deleteSelected} className="text-xs font-semibold text-rose-600 hover:text-rose-700">Delete</button></div>
           </div> : <p className="text-xs text-slate-400">Select an element to edit its properties.</p>}</div>
         </aside>}
