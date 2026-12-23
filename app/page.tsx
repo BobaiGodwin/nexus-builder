@@ -161,10 +161,10 @@ ${brief}`;
       return;
     }
     const prepared = buildChatGPTPrompt();
+    const chatWindow = window.open("https://chatgpt.com/", "_blank", "noopener,noreferrer");
     try {
       await navigator.clipboard.writeText(prepared);
-      window.open("https://chatgpt.com/", "_blank", "noopener,noreferrer");
-      setNotice("Prompt copied. Paste it into ChatGPT, generate the JSON, then paste the result below.");
+      setNotice(chatWindow ? "Prompt copied. Paste it into the ChatGPT tab, generate the JSON, then paste the result below." : "Prompt copied, but your browser blocked the ChatGPT tab. Open chatgpt.com and paste the prompt.");
     } catch {
       setNotice("Clipboard access failed. Copy the prompt manually or allow clipboard access in your browser.");
     }
