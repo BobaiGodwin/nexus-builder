@@ -1,7 +1,5 @@
-import { generateText, Output } from "ai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
@@ -58,12 +56,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Keep your website description under 3,000 characters." }, { status: 413 });
     }
 
-    const { output } = await generateText({
-      model: process.env.AI_GATEWAY_MODEL || "openai/gpt-5.4-mini",
-      maxOutputTokens: 5000,
-      maxRetries: 1,
-      output: Output.object({ schema: websiteSchema }),
-      system: `You are the website designer and copywriter inside Nexus Builder, a drag-and-drop website editor. Create polished, useful website content from the user's brief. Return a complete website as structured pages and blocks.
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ error: "OpenAI API is not configured. Add OPENAI_API_KEY to the Vercel project environment variables." }, { status: 503 });
+    }
+
+    const model = process.env.OPENAI_MODEL || "gpt-6-luna";
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        max_output_tokens: 5000,
+        store: false,
+        input: [
+          {
+            role: "system",
+            content: `You are the website designer and copywriter inside Nexus Builder, a drag-and-drop website editor. Create polished, useful website content from the user's brief. Return a complete website as structured pages and blocks.
 
 Design rules:
 - Create 1 to 6 pages. Include Home and only add other pages when the brief needs them.
@@ -76,14 +88,112 @@ Design rules:
 - Make the website responsive in spirit: concise copy, clear hierarchy, and no extremely long text blocks.
 - Give pages clear, short navigation names. Do not put markdown, HTML, CSS, JavaScript, or explanations in block labels.
 - If the brief lacks details, make reasonable design assumptions without fabricating factual business information.
-- Use the current website name as context when it is meaningful, but improve it if the brief suggests a better name.`,
-      prompt: `Current website name: ${currentSiteName || "Untitled website"}
+- Use the current website name as context when it is meaningful, but improve it if the brief suggests a better name.`
+          },
+          {
+            role: "user",
+            content: `Current website name: ${currentSiteName || "Untitled website"}
 
 Website brief:
 ${prompt}
 
-Generate the website now.`,
+Generate the website now.`
+          }
+        ],
+        text: {
+          format: {
+            type: "json_schema",
+            name: "nexus_builder_website",
+            strict: true,
+            schema: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                siteName: { type: "string" },
+                pages: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 6,
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: {
+                      name: { type: "string" },
+                      blocks: {
+                        type: "array",
+                        minItems: 1,
+                        maxItems: 14,
+                        items: {
+                          type: "object",
+                          additionalProperties: false,
+                          properties: {
+                            type: { type: "string", enum: ["heading", "paragraph", "button", "image"] },
+                            label: { type: "string" },
+                            style: {
+                              anyOf: [
+                                { type: "null" },
+                                {
+                                  type: "object",
+                                  additionalProperties: false,
+                                  properties: {
+                                    color: { anyOf: [{ type: "string", pattern: "^#[0-9a-fA-F]{3,8}$" }, { type: "null" }] },
+                                    backgroundColor: { anyOf: [{ type: "string", pattern: "^#[0-9a-fA-F]{3,8}$" }, { type: "null" }] },
+                                    fontSize: { anyOf: [{ type: "integer", minimum: 8, maximum: 72 }, { type: "null" }] },
+                                    textAlign: { anyOf: [{ type: "string", enum: ["left", "center", "right"] }, { type: "null" }] },
+                                    padding: { anyOf: [{ type: "integer", minimum: 0, maximum: 48 }, { type: "null" }] }
+                                  },
+                                  required: ["color", "backgroundColor", "fontSize", "textAlign", "padding"]
+                                }
+                              ]
+                            }
+                          },
+                          required: ["type", "label", "style"]
+                        }
+                      }
+                    },
+                    required: ["name", "blocks"]
+                  }
+                }
+              },
+              required: ["siteName", "pages"]
+            }
+          }
+        }
+      }),
+      signal: AbortSignal.timeout(55_000),
     });
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      const providerMessage = errorBody?.error?.message || `OpenAI API request failed with status ${response.status}`;
+      console.error("Nexus Builder OpenAI request failed:", String(providerMessage).slice(0, 300));
+      if (response.status === 401 || response.status === 403) {
+        return NextResponse.json({ error: "OpenAI rejected the API key. Check that the key is valid and belongs to a project with API access." }, { status: 503 });
+      }
+      if (response.status === 429) {
+        return NextResponse.json({ error: "OpenAI API quota or rate limit reached. Check your API billing and usage limits." }, { status: 429 });
+      }
+      if (response.status === 400) {
+        return NextResponse.json({ error: "OpenAI could not process this generation request. Try a shorter or clearer website description." }, { status: 400 });
+      }
+      return NextResponse.json({ error: "OpenAI could not generate the website right now. Please try again." }, { status: 502 });
+    }
+
+    const result = await response.json();
+    const generatedText = result.output
+      ?.flatMap((item: { content?: Array<{ type?: string; text?: string }> }) => item.content || [])
+      .find((item: { type?: string }) => item.type === "output_text")?.text;
+
+    if (!generatedText) {
+      return NextResponse.json({ error: "OpenAI returned no website content. Try again with a more specific description." }, { status: 502 });
+    }
+
+    let output: z.infer<typeof websiteSchema>;
+    try {
+      output = websiteSchema.parse(JSON.parse(generatedText));
+    } catch {
+      return NextResponse.json({ error: "OpenAI returned an invalid website structure. Please try again." }, { status: 502 });
+    }
 
     if (!output) {
       return NextResponse.json({ error: "The AI model did not return a usable website. Try a more specific description." }, { status: 502 });
@@ -96,24 +206,15 @@ Generate the website now.`,
         blocks: page.blocks.map((block) => ({
           ...block,
           ...(block.type === "image" ? { src: "" } : {}),
+          style: block.style ? Object.fromEntries(Object.entries(block.style).filter(([, value]) => value !== null)) : undefined,
         })),
       })),
     });
   } catch (error) {
-    const statusCode = typeof error === "object" && error !== null && "statusCode" in error
-      ? Number((error as { statusCode?: unknown }).statusCode)
-      : 0;
-    const message = error instanceof Error ? error.message : "Unknown AI generation error";
+    const message = error instanceof Error ? error.message : "Unknown OpenAI generation error";
     console.error("Nexus Builder AI generation failed:", message.slice(0, 300));
-
-    if (statusCode === 401 || /unauthorized|authentication|oidc|api.?key/i.test(message)) {
-      return NextResponse.json({ error: "AI Gateway authentication is not configured. Enable Vercel OIDC for this project or add an AI Gateway API key." }, { status: 503 });
-    }
-    if (statusCode === 402 || /insufficient.?funds|quota_for_entity_exceeded|customer_verification_required/i.test(message)) {
-      return NextResponse.json({ error: "AI Gateway credits or billing verification are required before generation can run." }, { status: 402 });
-    }
-    if (statusCode === 429) {
-      return NextResponse.json({ error: "The AI service is receiving too many requests. Wait a moment and try again." }, { status: 429 });
+    if (/timeout|aborted/i.test(message)) {
+      return NextResponse.json({ error: "Website generation took too long. Try a shorter description." }, { status: 504 });
     }
     return NextResponse.json({ error: "AI generation failed. Please try again." }, { status: 502 });
   }
