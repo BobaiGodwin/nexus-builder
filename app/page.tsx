@@ -9,6 +9,7 @@ type Device = "desktop" | "tablet" | "mobile";
 type SavedProject = { version: 1; siteName: string; blocks: Block[]; updatedAt: string };
 type LibraryProject = SavedProject & { id: string };
 const LIBRARY_KEY = "nexus-builder:projects:v1";
+const ACTIVE_KEY = "nexus-builder:active-project:v1";
 const STORAGE_KEY = "nexus-builder:project:v1";
 
 const starters: Array<{ type: BlockType; label: string; icon: string }> = [
@@ -52,6 +53,8 @@ export default function Home() {
 
   useEffect(() => {
     try {
+      const activeId = window.localStorage.getItem(ACTIVE_KEY);
+      if (activeId) setProjectId(activeId);
       const libraryRaw = window.localStorage.getItem(LIBRARY_KEY);
       if (libraryRaw) {
         const library = JSON.parse(libraryRaw) as LibraryProject[];
@@ -89,6 +92,7 @@ export default function Home() {
           updatedAt: new Date().toISOString(),
         };
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+        window.localStorage.setItem(ACTIVE_KEY, projectId);
         setProjects((current) => {
           const entry: LibraryProject = { ...project, id: projectId };
           const next = [entry, ...current.filter((item) => item.id !== projectId)];
@@ -115,12 +119,12 @@ export default function Home() {
       window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
       return next;
     });
-    setProjectId(id); setSiteName(project.siteName); setBlocks(project.blocks); setSelected(project.blocks[0].id);
+    setProjectId(id); window.localStorage.setItem(ACTIVE_KEY, id); setSiteName(project.siteName); setBlocks(project.blocks); setSelected(project.blocks[0].id);
     setPast([]); setFuture([]); setShowDashboard(false); setNotice("New project created.");
   }
 
   function openProject(project: LibraryProject) {
-    setProjectId(project.id); setSiteName(project.siteName); setBlocks(project.blocks);
+    setProjectId(project.id); window.localStorage.setItem(ACTIVE_KEY, project.id); setSiteName(project.siteName); setBlocks(project.blocks);
     setSelected(project.blocks[0]?.id ?? 0); setPast([]); setFuture([]);
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
     setShowDashboard(false); setNotice(`Opened ${project.siteName}.`);
