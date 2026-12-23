@@ -527,7 +527,7 @@ ${brief}`;
       <header className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-white px-5 py-2">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-lg font-bold text-white">N</div>
-          <div><div className="text-sm font-bold tracking-tight">nexus builder</div><div className="text-[11px] text-muted">Visual website studio</div></div>
+          <div><div className="text-sm font-bold tracking-tight">nexus builder</div><div className="text-[11px] text-muted">Prompt-first website studio</div></div>
           <button onClick={() => setShowDashboard(true)} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Projects</button>
           <div className="mx-2 hidden h-7 w-px bg-line sm:block" />
           <input aria-label="Website name" value={siteName} onChange={(event) => setSiteName(event.target.value)} className="w-44 rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm font-medium outline-none hover:border-line focus:border-brand" />
@@ -571,8 +571,25 @@ ${brief}`;
         </aside>}
 
         <section className="min-w-0 p-4 sm:p-6">
+          {!preview && <div className="mx-auto mb-5 max-w-5xl rounded-2xl border border-indigo-100 bg-white p-4 shadow-sm sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div><div className="text-sm font-bold text-slate-900">What would you like to build?</div><p className="mt-1 text-xs leading-5 text-slate-500">Describe a new website or tell ChatGPT what to change in this draft. You can still edit every block manually.</p></div>
+              <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold text-brand">Free ChatGPT workflow</span>
+            </div>
+            <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe your website, or request a change: add a pricing page, rewrite the hero, make the design more premium..." className="mt-3 min-h-24 w-full resize-y rounded-xl border border-line bg-slate-50 p-3 text-sm leading-6 outline-none transition focus:border-brand focus:bg-white" />
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] text-slate-400">Your current pages and blocks are automatically included when you re-prompt.</p>
+              <button disabled={prompt.trim().length < 10} onClick={copyPromptAndOpenChatGPT} className="rounded-lg bg-brand px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-40">{pages.some((page) => page.blocks.length > 0) ? "Re-prompt with ChatGPT ↗" : "Create with ChatGPT ↗"}</button>
+            </div>
+            <details className="mt-4 border-t border-line pt-3">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-600">Paste ChatGPT's response to apply it</summary>
+              <p className="mt-2 text-[11px] leading-5 text-slate-500">Copy the complete JSON response from ChatGPT and paste it below. Applying it updates the full website; all blocks remain editable.</p>
+              <textarea value={chatgptOutput} onChange={(event) => setChatgptOutput(event.target.value)} placeholder="Paste the complete JSON response from ChatGPT here..." className="mt-2 min-h-32 w-full resize-y rounded-lg border border-line bg-white p-3 text-xs outline-none focus:border-brand" />
+              <button disabled={!chatgptOutput.trim()} onClick={importChatGPTWebsite} className="mt-2 rounded-lg border border-brand bg-white px-4 py-2.5 text-xs font-semibold text-brand hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40">Apply website update ↓</button>
+            </details>
+          </div>}
           <div className="mx-auto flex max-w-5xl items-center justify-between pb-4">
-            <div><div className="text-xs font-semibold text-slate-700">{preview ? "Previewing " + (pages.find((page) => page.id === activePageId)?.name ?? "page") : "Editing " + (pages.find((page) => page.id === activePageId)?.name ?? "page")}</div><div className="mt-0.5 text-[11px] text-muted">{preview ? "Visitor view" : "Editing · Drag and drop enabled"}</div></div>
+            <div><div className="text-xs font-semibold text-slate-700">{preview ? "Previewing " + (pages.find((page) => page.id === activePageId)?.name ?? "page") : "Editing " + (pages.find((page) => page.id === activePageId)?.name ?? "page")}</div><div className="mt-0.5 text-[11px] text-muted">{preview ? "Visitor view" : "Edit blocks directly or use the prompt above to revise the website"}</div></div>
             {!preview && <div className="flex rounded-lg border border-line bg-white p-1 text-[11px]">
               {(["desktop", "tablet", "mobile"] as Device[]).map((value) => <button key={value} onClick={() => setDevice(value)} className={`rounded-md px-3 py-1.5 capitalize ${device === value ? "bg-slate-100 font-semibold text-slate-700" : "text-slate-400"}`}>{value}</button>)}
             </div>}
@@ -597,9 +614,8 @@ ${brief}`;
         </section>
 
         {!preview && <aside className="border-t border-line bg-white p-4 lg:border-l lg:border-t-0">
-          <div className="mb-5 flex items-center gap-2"><div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-100 text-xs text-brand">✦</div><div><h2 className="text-xs font-bold text-slate-800">AI assistant</h2><p className="text-[10px] text-slate-400">Your creative co-pilot</p></div></div>
-          <div className="rounded-xl border border-line bg-slate-50 p-3"><div className="text-xs font-semibold text-slate-700">Create with ChatGPT (free)</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Describe your website. Nexus Builder will prepare a structured prompt for ChatGPT. Bring ChatGPT\’s JSON response back here to build your editable pages.</p><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="e.g. Create a modern portfolio for a photographer with a home page, gallery, about section and contact page..." className="mt-3 min-h-28 w-full resize-none rounded-lg border border-line bg-white p-3 text-xs outline-none focus:border-brand" /><button disabled={prompt.trim().length < 10} onClick={copyPromptAndOpenChatGPT} className="mt-2 w-full rounded-lg bg-brand px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-50">Copy prompt & open ChatGPT ↗</button><div className="mt-4 border-t border-line pt-3"><label className="text-xs font-semibold text-slate-700">Paste ChatGPT\’s JSON response</label><textarea value={chatgptOutput} onChange={(event) => setChatgptOutput(event.target.value)} placeholder="Paste the complete JSON response from ChatGPT here..." className="mt-2 min-h-32 w-full resize-y rounded-lg border border-line bg-white p-3 text-xs outline-none focus:border-brand" /><button disabled={!chatgptOutput.trim()} onClick={importChatGPTWebsite} className="mt-2 w-full rounded-lg border border-brand bg-white px-3 py-2.5 text-xs font-semibold text-brand hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50">Import website into editor ↓</button></div><p className="mt-2 text-[10px] leading-4 text-slate-400">Importing replaces the current website draft. Your browser autosaves the imported project.</p></div>
-          <div className="mt-7"><h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Properties</h2>{activeBlock ? <div>
+          <div className="mb-5"><h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Block properties</h2><p className="mt-1 text-[10px] leading-4 text-slate-400">Select a block on the canvas to edit its text, appearance, or image.</p></div>
+          <div><h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Properties</h2>{activeBlock ? <div>
             <label className="mb-2 block text-[11px] font-semibold capitalize text-slate-600">Selected {selectedLabel}</label>
             <textarea value={activeBlock.label} onChange={(event) => updateBlock(activeBlock.id, event.target.value)} className="min-h-24 w-full rounded-lg border border-line p-3 text-xs outline-none focus:border-brand" />
             {activeBlock.type === "image" && <div className="mt-3 space-y-2">
