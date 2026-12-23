@@ -36,3 +36,6 @@ button {
   background: #e5e3ff;
   color: #29216f;
 }
+
+@keyframes nexus-marquee-scroll { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
+.nexus-marquee span { display: inline-block; min-width: max-content; animation: nexus-marquee-scroll 24s linear infinite; }
