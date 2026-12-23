@@ -134,7 +134,10 @@ export default function Home() {
   }
 
   function duplicateProject(project: LibraryProject) {
-    const copy: LibraryProject = { ...project, id: `project-${Date.now()}`, siteName: `${project.siteName} copy`, blocks: project.blocks.map((block) => ({ ...block, id: block.id + Date.now() })), updatedAt: new Date().toISOString() };
+    const stamp = Date.now();
+    const copiedPages = (project.pages?.length ? project.pages : [{ id: "page-home", name: "Home", blocks: project.blocks }]).map((page, index) => ({ ...page, id: "page-" + stamp + "-" + index, blocks: page.blocks.map((block) => ({ ...block, id: block.id + stamp })) }));
+    const copiedActive = copiedPages[project.pages?.findIndex((page) => page.id === project.activePageId) ?? 0] ?? copiedPages[0];
+    const copy: LibraryProject = { ...project, id: "project-" + stamp, siteName: project.siteName + " copy", pages: copiedPages, activePageId: copiedActive.id, blocks: copiedActive.blocks, updatedAt: new Date().toISOString() };
     setProjects((current) => { const next = [copy, ...current]; window.localStorage.setItem(LIBRARY_KEY, JSON.stringify(next)); return next; });
     setNotice("Project duplicated.");
   }
